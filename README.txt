@@ -6,6 +6,9 @@ Included:
 - Remembered sessions and sign-out
 - Password-reset email request
 - Required sign-in gate before opening the existing app
+- Protected dashboard stays hidden until Supabase confirms a session
+- Sign-out confirmation dialog and visible mobile-friendly sign-out button
+- Sign-out returns to the account screen and only ends the current device session
 - Existing Daydream app files and database schema retained
 
 IMPORTANT:

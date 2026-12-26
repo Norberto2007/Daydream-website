@@ -1,9 +1,11 @@
-const CACHE_NAME = "daydream-shell-v2";
+const CACHE_NAME = "daydream-shell-v3";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
+  "./auth.js",
+  "./supabase-config.js",
   "./manifest.json",
   "./daydream-icon.svg"
 ];

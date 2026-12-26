@@ -454,3 +454,31 @@ h1 { color: var(--theme-text); }
 .auth-message.error{color:#a74444}
 .auth-footnote{text-align:center;color:var(--muted,#91899f);font-size:11px;margin:22px 0 0}
 @media(max-width:480px){.auth-card{padding:26px 21px;border-radius:19px}}
+
+
+/* Authentication gate: author display rules must never override the hidden attribute. */
+[hidden] { display: none !important; }
+.app-shell[hidden] { display: none !important; }
+.app-shell[inert] { pointer-events: none; user-select: none; }
+.top-actions { display:flex; align-items:center; gap:9px; }
+.signout-button { border:1px solid var(--theme-border,#e9e3f0); background:#fff; color:#766393; border-radius:10px; padding:9px 13px; font:700 11px 'DM Sans',sans-serif; cursor:pointer; white-space:nowrap; }
+.signout-button:hover { background:var(--theme-soft,#eee8f8); }
+.signout-dialog[hidden] { display:none !important; }
+.signout-dialog { position:fixed; inset:0; z-index:15000; display:grid; place-items:center; padding:18px; }
+.signout-dialog-backdrop { position:absolute; inset:0; background:rgba(30,32,42,.48); backdrop-filter:blur(3px); }
+.signout-dialog-card { position:relative; width:min(100%,390px); padding:27px; border-radius:20px; background:#fff; box-shadow:0 20px 65px rgba(20,25,35,.24); text-align:center; }
+.signout-dialog-icon { width:46px; height:46px; margin:0 auto 13px; display:grid; place-items:center; border-radius:15px; background:var(--theme-soft,#eee8f8); color:var(--theme-accent-dark,#766393); font-size:24px; }
+.signout-dialog-card h2 { margin:0 0 8px; color:var(--ink,#514a61); font:800 20px 'Nunito',sans-serif; }
+.signout-dialog-card p { margin:0; color:var(--muted,#91899f); font-size:12px; line-height:1.6; }
+.signout-dialog-actions { display:flex; gap:10px; margin-top:22px; }
+.signout-dialog-actions button { flex:1; min-height:43px; border-radius:10px; font:700 12px 'DM Sans',sans-serif; cursor:pointer; }
+.signout-cancel { border:1px solid var(--theme-border,#e9e3f0); background:#fff; color:var(--ink,#514a61); }
+.signout-confirm { border:1px solid #a84d55; background:#a84d55; color:#fff; }
+.signout-dialog-actions button:disabled { opacity:.65; cursor:wait; }
+@media(max-width:600px) {
+  .top-actions { gap:5px; }
+  .signout-button { padding:8px 9px; font-size:10px; }
+  .top-quick { padding:8px 9px; }
+  .top-quick span { display:none; }
+  .signout-dialog-card { padding:23px 19px; }
+}

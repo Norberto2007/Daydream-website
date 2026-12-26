@@ -3,6 +3,7 @@
   const app = document.querySelector(".app-shell");
   const screen = $("authScreen");
   const form = $("authForm");
+  const signOutDialog = $("signOutDialog");
   if (!app || !screen || !form) return;
 
   const url = window.DAYDREAM_SUPABASE_URL || "";
@@ -10,20 +11,36 @@
   const configured = url.startsWith("https://") && key && !key.includes("YOUR_");
   let client = null;
   let mode = "signin";
+  let signingOut = false;
+  let lastShownUserId = null;
 
   function message(text, isError = false) {
     $("authMessage").textContent = text;
     $("authMessage").classList.toggle("error", isError);
   }
+
   function showScreen() {
     app.hidden = true;
+    app.inert = true;
+    app.setAttribute("aria-hidden", "true");
     screen.hidden = false;
+    window.DAYDREAM_USER = null;
+    lastShownUserId = null;
+    closeSignOutDialog();
   }
+
   function showApp(session) {
+    if (!session?.user) return showScreen();
+    const changedUser = lastShownUserId !== session.user.id;
     screen.hidden = true;
     app.hidden = false;
+    app.inert = false;
+    app.removeAttribute("aria-hidden");
     window.DAYDREAM_USER = session.user;
-    document.dispatchEvent(new CustomEvent("daydream:authenticated", { detail: { user: session.user } }));
+    lastShownUserId = session.user.id;
+    if (changedUser) {
+      document.dispatchEvent(new CustomEvent("daydream:authenticated", { detail: { user: session.user } }));
+    }
     const profile = document.querySelector(".profile");
     if (profile) {
       const strong = profile.querySelector("strong");
@@ -32,6 +49,7 @@
       if (small) small.textContent = "Signed in";
     }
   }
+
   function setMode(next) {
     mode = next;
     const signup = mode === "signup";
@@ -47,8 +65,53 @@
     message("");
   }
 
+  function openSignOutDialog() {
+    if (!client || !window.DAYDREAM_USER) return;
+    signOutDialog.hidden = false;
+    document.body.classList.add("dialog-open");
+    $("cancelSignOut").focus();
+  }
+
+  function closeSignOutDialog() {
+    if (!signOutDialog) return;
+    signOutDialog.hidden = true;
+    document.body.classList.remove("dialog-open");
+  }
+
+  async function signOut() {
+    if (!client || signingOut) return;
+    signingOut = true;
+    const button = $("confirmSignOut");
+    button.disabled = true;
+    button.textContent = "Signing out…";
+    try {
+      // Only end this browser/device session, not the user's other devices.
+      const { error } = await client.auth.signOut({ scope: "local" });
+      if (error) throw error;
+      showScreen();
+      setMode("signin");
+      message("You've been signed out.");
+      window.scrollTo?.(0, 0);
+    } catch (error) {
+      closeSignOutDialog();
+      alert(error.message || "We couldn't sign you out. Please try again.");
+    } finally {
+      signingOut = false;
+      button.disabled = false;
+      button.textContent = "Sign out";
+    }
+  }
+
   $("showSignIn").addEventListener("click", () => setMode("signin"));
   $("showSignUp").addEventListener("click", () => setMode("signup"));
+  $("daydreamSignOut")?.addEventListener("click", openSignOutDialog);
+  $("cancelSignOut")?.addEventListener("click", closeSignOutDialog);
+  $("confirmSignOut")?.addEventListener("click", signOut);
+  signOutDialog?.querySelectorAll("[data-close-signout]").forEach(el => el.addEventListener("click", closeSignOutDialog));
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && signOutDialog && !signOutDialog.hidden) closeSignOutDialog();
+  });
+
   $("authForgot").addEventListener("click", async () => {
     const email = $("authEmail").value.trim();
     if (!email) return message("Enter your email address first.", true);
@@ -89,21 +152,25 @@
   });
 
   async function start() {
+    // Fail closed: the application is hidden before any asynchronous auth check.
+    showScreen();
     if (!configured || !window.supabase?.createClient) {
-      showScreen();
       message("Setup needed: add your Supabase Project URL and publishable/anon key to supabase-config.js.", true);
       return;
     }
     client = window.supabase.createClient(url, key, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
     });
-    const { data, error } = await client.auth.getSession();
-    if (error || !data.session) showScreen();
-    else showApp(data.session);
+
     client.auth.onAuthStateChange((event, session) => {
-      if (session) showApp(session);
-      else if (event === "SIGNED_OUT") showScreen();
+      if (session?.user) showApp(session);
+      else if (["INITIAL_SESSION", "SIGNED_OUT", "USER_DELETED"].includes(event) || !session) showScreen();
     });
+
+    const { data, error } = await client.auth.getSession();
+    if (error || !data.session?.user) showScreen();
+    else showApp(data.session);
+
     if (new URLSearchParams(location.search).has("password-reset")) {
       showScreen();
       setMode("signin");
@@ -111,15 +178,20 @@
     }
   }
 
-  // Public API for the account menu added in a later pass.
+  // Re-check after a browser restores a page from its back/forward cache.
+  window.addEventListener("pageshow", async () => {
+    if (!client) return showScreen();
+    const { data, error } = await client.auth.getSession();
+    if (error || !data.session?.user) showScreen();
+    else showApp(data.session);
+  });
+
   window.DaydreamAuth = {
     get client() { return client; },
-    async signOut() {
-      if (!client) return;
-      const { error } = await client.auth.signOut();
-      if (error) message(error.message, true);
-    }
+    openSignOutDialog,
+    async signOut() { openSignOutDialog(); }
   };
+
   setMode("signin");
   start();
 })();
