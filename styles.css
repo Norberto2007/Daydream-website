@@ -482,3 +482,12 @@ h1 { color: var(--theme-text); }
   .top-quick span { display:none; }
   .signout-dialog-card { padding:23px 19px; }
 }
+
+
+/* Task cloud-sync status */
+.task-sync-status{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;color:var(--muted);white-space:nowrap;padding:7px 9px;border-radius:999px;background:rgba(255,255,255,.62)}
+.task-sync-status::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.75}
+.task-sync-status[data-state="success"]{color:#438b70}
+.task-sync-status[data-state="syncing"]{color:#8a78b4}
+.task-sync-status[data-state="pending"],.task-sync-status[data-state="error"]{color:#a77745}
+@media(max-width:760px){.task-sync-status{font-size:10px;padding:6px 7px}.top-actions{gap:6px}}

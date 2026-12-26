@@ -1,10 +1,17 @@
 const STORAGE_KEY = "daydream-v1";
+const USER_STORAGE_PREFIX = "daydream-v1-user:";
+const TASK_OUTBOX_PREFIX = "daydream-task-outbox:";
 const $ = (id) => document.getElementById(id);
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
 let data = loadData();
 let currentFilter = "all";
 let editingId = null;
 let toastTimer;
+let activeTaskUserId = null;
+let taskSyncReady = false;
+let taskSyncBusy = false;
+let taskSyncTimer = null;
+let taskSyncClient = null;
 
 function loadData() {
   try {
@@ -13,7 +20,173 @@ function loadData() {
   } catch (e) {}
   return { tasks: [], thoughts: [] };
 }
-function saveData() { if (!tutorialActive) localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); render(); }
+function userStorageKey(userId) { return `${USER_STORAGE_PREFIX}${userId}`; }
+function outboxStorageKey(userId) { return `${TASK_OUTBOX_PREFIX}${userId}`; }
+function readStoredData(key) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key));
+    if (saved && Array.isArray(saved.tasks) && Array.isArray(saved.thoughts)) return saved;
+  } catch (e) {}
+  return { tasks: [], thoughts: [] };
+}
+function persistData() {
+  if (tutorialActive) return;
+  const key = activeTaskUserId ? userStorageKey(activeTaskUserId) : STORAGE_KEY;
+  localStorage.setItem(key, JSON.stringify(data));
+}
+function saveData() { persistData(); render(); }
+function setTaskSyncStatus(label, state = "") {
+  const el = $("taskSyncStatus");
+  if (!el) return;
+  el.textContent = label;
+  el.dataset.state = state;
+  el.title = state === "error" ? "Tasks are saved on this device but could not be synchronized yet." : label;
+}
+function readTaskOutbox(userId = activeTaskUserId) {
+  if (!userId) return [];
+  try {
+    const value = JSON.parse(localStorage.getItem(outboxStorageKey(userId)) || "[]");
+    return Array.isArray(value) ? value : [];
+  } catch (e) { return []; }
+}
+function writeTaskOutbox(queue, userId = activeTaskUserId) {
+  if (!userId) return;
+  localStorage.setItem(outboxStorageKey(userId), JSON.stringify(queue));
+}
+function queueTaskOperation(operation) {
+  if (!activeTaskUserId) return;
+  const queue = readTaskOutbox();
+  const existing = queue.findIndex(item => item.id === operation.id);
+  if (existing >= 0) queue.splice(existing, 1);
+  queue.push({ ...operation, queuedAt: new Date().toISOString() });
+  writeTaskOutbox(queue);
+  if (!navigator.onLine) setTaskSyncStatus("Saved on this device · waiting for internet", "pending");
+  else if (taskSyncReady) scheduleTaskSync();
+}
+function taskToDatabase(task, userId = activeTaskUserId) {
+  return {
+    id: String(task.id), user_id: userId, title: task.title,
+    due_date: task.date || null,
+    due_time: task.time ? (task.time.length === 5 ? `${task.time}:00` : task.time) : null,
+    reminder_minutes: task.reminderMinutes === "" || task.reminderMinutes == null ? null : Number(task.reminderMinutes),
+    priority: task.priority || "gentle", category: task.category || "Personal",
+    notes: task.notes || "", is_done: !!task.done, updated_at: new Date().toISOString()
+  };
+}
+function taskFromDatabase(row) {
+  return {
+    id: String(row.id), title: row.title || "", date: row.due_date || "",
+    time: row.due_time ? String(row.due_time).slice(0, 5) : "",
+    reminderMinutes: row.reminder_minutes == null ? "" : String(row.reminder_minutes),
+    reminderSent: false, priority: row.priority || "gentle", category: row.category || "Personal",
+    notes: row.notes || "", done: !!row.is_done
+  };
+}
+function applyQueuedTaskOperations(tasks, queue) {
+  let result = [...tasks];
+  queue.forEach(operation => {
+    if (operation.type === "delete") result = result.filter(task => String(task.id) !== String(operation.id));
+    if (operation.type === "upsert" && operation.task) {
+      const index = result.findIndex(task => String(task.id) === String(operation.id));
+      if (index >= 0) result[index] = operation.task;
+      else result.unshift(operation.task);
+    }
+  });
+  return result;
+}
+function scheduleTaskSync() {
+  clearTimeout(taskSyncTimer);
+  taskSyncTimer = setTimeout(() => flushTaskOutbox(), 250);
+}
+async function flushTaskOutbox() {
+  if (!activeTaskUserId || !taskSyncClient || !taskSyncReady || taskSyncBusy || !navigator.onLine) return;
+  const userId = activeTaskUserId;
+  const client = taskSyncClient;
+  taskSyncBusy = true;
+  setTaskSyncStatus("Syncing tasks…", "syncing");
+  try {
+    let queue = readTaskOutbox(userId);
+    while (queue.length) {
+      const operation = queue[0];
+      let result;
+      if (operation.type === "delete") {
+        result = await client.from("tasks").delete().eq("id", String(operation.id)).eq("user_id", userId);
+      } else {
+        result = await client.from("tasks").upsert(taskToDatabase(operation.task, userId), { onConflict: "id" });
+      }
+      if (result.error) throw result.error;
+      queue.shift();
+      writeTaskOutbox(queue, userId);
+    }
+    if (activeTaskUserId === userId) setTaskSyncStatus("Tasks synced", "success");
+  } catch (error) {
+    console.error("Daydream task sync:", error);
+    if (activeTaskUserId === userId) setTaskSyncStatus("Sync pending", "error");
+  } finally {
+    taskSyncBusy = false;
+    if (activeTaskUserId !== userId && activeTaskUserId && taskSyncReady) scheduleTaskSync();
+  }
+}
+async function initializeTaskSync(user) {
+  if (!user?.id) return;
+  activeTaskUserId = user.id;
+  taskSyncClient = window.DaydreamAuth?.client || null;
+  taskSyncReady = false;
+  const legacyOwner = localStorage.getItem(`${STORAGE_KEY}-owner`);
+  const migrationOwnerKey = `${STORAGE_KEY}-migration-owner`;
+  const migrationOwner = localStorage.getItem(migrationOwnerKey);
+  const isLegacyMigration = !legacyOwner && (!migrationOwner || migrationOwner === user.id);
+  if (isLegacyMigration) {
+    localStorage.setItem(migrationOwnerKey, user.id);
+    data = readStoredData(STORAGE_KEY);
+    localStorage.setItem(userStorageKey(user.id), JSON.stringify(data));
+  } else {
+    data = readStoredData(userStorageKey(user.id));
+  }
+  render();
+  if (!taskSyncClient) {
+    taskSyncReady = true;
+    setTaskSyncStatus("Saved on this device", "pending");
+    return;
+  }
+  setTaskSyncStatus("Connecting…", "syncing");
+  try {
+    const { data: rows, error } = await taskSyncClient.from("tasks").select("*").order("created_at", { ascending: false });
+    if (error) throw error;
+    const cloudTasks = (rows || []).map(taskFromDatabase);
+    if (isLegacyMigration) {
+      const merged = new Map(cloudTasks.map(task => [String(task.id), task]));
+      data.tasks.forEach(task => { if (!merged.has(String(task.id))) merged.set(String(task.id), task); });
+      data.tasks = [...merged.values()];
+      // Import the browser's existing tasks into this first signed-in account.
+      if (data.tasks.length) {
+        const { error: importError } = await taskSyncClient.from("tasks").upsert(data.tasks.map(task => taskToDatabase(task)), { onConflict: "id" });
+        if (importError) throw importError;
+      }
+      localStorage.setItem(`${STORAGE_KEY}-owner`, user.id);
+    } else {
+      data.tasks = applyQueuedTaskOperations(cloudTasks, readTaskOutbox());
+    }
+    persistData();
+    render();
+    taskSyncReady = true;
+    await flushTaskOutbox();
+    if (!isLegacyMigration && !readTaskOutbox().length) {
+      const { data: refreshed, error: refreshError } = await taskSyncClient.from("tasks").select("*").order("created_at", { ascending: false });
+      if (refreshError) throw refreshError;
+      data.tasks = (refreshed || []).map(taskFromDatabase);
+      persistData(); render();
+    }
+  } catch (error) {
+    console.error("Daydream task sync initialization:", error);
+    taskSyncReady = true;
+    setTaskSyncStatus(navigator.onLine ? "Sync needs attention" : "Saved on this device · offline", "error");
+  }
+}
+document.addEventListener("daydream:authenticated", event => initializeTaskSync(event.detail?.user));
+// Cover the case where an existing session is restored before this script finishes loading.
+if (window.DAYDREAM_USER) initializeTaskSync(window.DAYDREAM_USER);
+window.addEventListener("online", () => { if (activeTaskUserId) flushTaskOutbox(); });
 function makeId() { return `${Date.now()}-${Math.random().toString(16).slice(2)}`; }
 function escapeHTML(value) { return String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function formatDate(value) {
@@ -125,13 +298,14 @@ $("taskForm").addEventListener("submit", e => {
     showToast("Task updated. Nice and easy.");
   } else { data.tasks.unshift(task); showToast("Task saved. It's out of your head."); }
   closeTaskModal(); saveData();
+  queueTaskOperation({ type: "upsert", id: task.id, task: { ...task } });
 });
 document.addEventListener("click", e => {
   const button = e.target.closest("[data-action]"); if (!button) return;
   const id = button.dataset.id, action = button.dataset.action;
-  if (action === "toggle") { const t=data.tasks.find(x=>x.id===id); if(t){t.done=button.checked;saveData();showToast(t.done?"One little win. Well done!":"Task moved back to your list.");} }
+  if (action === "toggle") { const t=data.tasks.find(x=>x.id===id); if(t){t.done=button.checked;saveData();queueTaskOperation({type:"upsert",id:t.id,task:{...t}});showToast(t.done?"One little win. Well done!":"Task moved back to your list.");} }
   if (action === "edit") { const t=data.tasks.find(x=>x.id===id); if(t)openTaskModal(t); }
-  if (action === "delete" && confirm("Remove this task?")) { data.tasks=data.tasks.filter(t=>t.id!==id);saveData();showToast("Task removed."); }
+  if (action === "delete" && confirm("Remove this task?")) { data.tasks=data.tasks.filter(t=>t.id!==id);saveData();queueTaskOperation({type:"delete",id});showToast("Task removed."); }
   if (action === "delete-thought" && confirm("Remove this thought?")) { data.thoughts=data.thoughts.filter(t=>t.id!==id);saveData(); }
 });
 document.querySelectorAll(".filter-tab").forEach(b => b.addEventListener("click", () => {
@@ -382,7 +556,7 @@ function checkReminders(){
     const due=new Date(`${task.date}T${task.time}`).getTime();
     const reminder=due-Number(task.reminderMinutes)*60000;
     if(now>=reminder&&now<=due+60000){
-      task.reminderSent=true;localStorage.setItem(STORAGE_KEY,JSON.stringify(data));
+      task.reminderSent=true;persistData();
       const label=Number(task.reminderMinutes)===0?"It's time":`Coming up in ${task.reminderMinutes} minutes`;
       if(Notification.permission==="granted")new Notification("Daydream reminder",{body:`${label}: ${task.title}`,tag:task.id});
       else showToast(`Reminder: ${task.title}`);
