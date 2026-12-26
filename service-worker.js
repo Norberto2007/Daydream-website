@@ -1,4 +1,4 @@
-const CACHE_NAME = "daydream-shell-v4";
+const CACHE_NAME = "daydream-shell-v5";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -29,11 +29,23 @@ self.addEventListener("fetch", event => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  const pathname = url.pathname;
+  const isAppShell = request.mode === "navigate" ||
+    /\/(index\.html|app\.js|auth\.js|styles\.css|supabase-config\.js|service-worker\.js)$/.test(pathname);
+  if (isAppShell) {
+    // Prefer the newest deployed files; use the cached copy only when offline.
+    event.respondWith(fetch(request).then(response => {
+      if (response && response.status === 200 && response.type === "basic") {
+        caches.open(CACHE_NAME).then(cache => cache.put(request, response.clone()));
+      }
+      return response;
+    }).catch(() => caches.match(request).then(cached => cached || caches.match("./index.html"))));
+    return;
+  }
   event.respondWith(
     caches.match(request).then(cached => cached || fetch(request).then(response => {
       if (response && response.status === 200 && response.type === "basic") {
-        const copy = response.clone();
-        caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
+        caches.open(CACHE_NAME).then(cache => cache.put(request, response.clone()));
       }
       return response;
     }).catch(() => caches.match("./index.html")))

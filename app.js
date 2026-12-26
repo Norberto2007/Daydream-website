@@ -12,6 +12,9 @@ let taskSyncReady = false;
 let taskSyncBusy = false;
 let taskSyncTimer = null;
 let taskSyncClient = null;
+let taskRefreshBusy = false;
+let taskRefreshTimer = null;
+let taskRealtimeChannel = null;
 
 function loadData() {
   try {
@@ -98,6 +101,39 @@ function scheduleTaskSync() {
   clearTimeout(taskSyncTimer);
   taskSyncTimer = setTimeout(() => flushTaskOutbox(), 250);
 }
+function scheduleCloudTaskRefresh() {
+  if (!activeTaskUserId || !taskSyncReady) return;
+  clearTimeout(taskRefreshTimer);
+  taskRefreshTimer = setTimeout(() => refreshCloudTasks(), 180);
+}
+async function refreshCloudTasks() {
+  if (!activeTaskUserId || !taskSyncClient || !taskSyncReady || taskRefreshBusy || !navigator.onLine) return;
+  const userId = activeTaskUserId;
+  const client = taskSyncClient;
+  taskRefreshBusy = true;
+  try {
+    const { data: rows, error } = await client.from("tasks").select("*").order("created_at", { ascending: false });
+    if (error) throw error;
+    if (activeTaskUserId !== userId) return;
+    data.tasks = applyQueuedTaskOperations((rows || []).map(taskFromDatabase), readTaskOutbox(userId));
+    persistData();
+    render();
+    if (!readTaskOutbox(userId).length) setTaskSyncStatus("Tasks synced", "success");
+  } catch (error) {
+    console.warn("Daydream task refresh:", error);
+    // A refresh failure does not mean queued changes failed to sync.
+    if (activeTaskUserId === userId && readTaskOutbox(userId).length) setTaskSyncStatus("Sync needs attention", "error");
+  } finally {
+    taskRefreshBusy = false;
+  }
+}
+function startTaskRealtime(userId) {
+  if (!taskSyncClient || !userId) return;
+  if (taskRealtimeChannel) taskSyncClient.removeChannel(taskRealtimeChannel);
+  taskRealtimeChannel = taskSyncClient.channel(`daydream-tasks-${userId}`)
+    .on("postgres_changes", { event: "*", schema: "public", table: "tasks", filter: `user_id=eq.${userId}` }, scheduleCloudTaskRefresh)
+    .subscribe();
+}
 async function flushTaskOutbox() {
   if (!activeTaskUserId || !taskSyncClient || !taskSyncReady || taskSyncBusy || !navigator.onLine) return;
   const userId = activeTaskUserId;
@@ -121,7 +157,7 @@ async function flushTaskOutbox() {
     if (activeTaskUserId === userId) setTaskSyncStatus("Tasks synced", "success");
   } catch (error) {
     console.error("Daydream task sync:", error);
-    if (activeTaskUserId === userId) setTaskSyncStatus("Sync pending", "error");
+    if (activeTaskUserId === userId) setTaskSyncStatus("Sync needs attention", "error");
   } finally {
     taskSyncBusy = false;
     if (activeTaskUserId !== userId && activeTaskUserId && taskSyncReady) scheduleTaskSync();
@@ -171,12 +207,9 @@ async function initializeTaskSync(user) {
     render();
     taskSyncReady = true;
     await flushTaskOutbox();
-    if (!isLegacyMigration && !readTaskOutbox().length) {
-      const { data: refreshed, error: refreshError } = await taskSyncClient.from("tasks").select("*").order("created_at", { ascending: false });
-      if (refreshError) throw refreshError;
-      data.tasks = (refreshed || []).map(taskFromDatabase);
-      persistData(); render();
-    }
+    // The initial cloud query plus locally queued operations already form the current view.
+    // Avoid a second query here: mobile connections can briefly fail after a successful upload.
+    startTaskRealtime(user.id);
   } catch (error) {
     console.error("Daydream task sync initialization:", error);
     taskSyncReady = true;
@@ -186,7 +219,17 @@ async function initializeTaskSync(user) {
 document.addEventListener("daydream:authenticated", event => initializeTaskSync(event.detail?.user));
 // Cover the case where an existing session is restored before this script finishes loading.
 if (window.DAYDREAM_USER) initializeTaskSync(window.DAYDREAM_USER);
-window.addEventListener("online", () => { if (activeTaskUserId) flushTaskOutbox(); });
+window.addEventListener("online", () => {
+  if (activeTaskUserId) {
+    flushTaskOutbox();
+    scheduleCloudTaskRefresh();
+  }
+});
+window.addEventListener("focus", scheduleCloudTaskRefresh);
+window.addEventListener("pageshow", scheduleCloudTaskRefresh);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") scheduleCloudTaskRefresh();
+});
 function makeId() { return `${Date.now()}-${Math.random().toString(16).slice(2)}`; }
 function escapeHTML(value) { return String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function formatDate(value) {
