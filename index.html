@@ -42,7 +42,7 @@
     </section>
   </main>
 
-  <div class="app-shell">
+  <div class="app-shell" id="daydreamApp" hidden inert aria-hidden="true">
     <aside class="sidebar" id="sidebar">
       <a class="brand" href="#" aria-label="Daydream home">
         <span class="brand-mark">☁</span>
@@ -70,7 +70,7 @@
       <div class="sidebar-bottom">
         <button class="tutorial-replay-button" id="replayWalkthrough">↗ &nbsp; Replay walkthrough</button>
         <div class="sidebar-note"><span class="sparkle">✦</span><p>Small steps count.<br><strong>You're doing just fine.</strong></p></div>
-        <div class="profile"><div class="avatar">☀</div><div><strong>Your space</strong><small>One day at a time</small></div><button type="button" id="daydreamSignOut" class="icon-button" aria-label="Sign out" title="Sign out">↪</button></div>
+        <div class="profile"><div class="avatar">☀</div><div><strong>Your space</strong><small>Signed-in account</small></div></div>
       </div>
     </aside>
 
@@ -78,7 +78,7 @@
       <header class="topbar">
         <button class="mobile-menu" id="mobileMenu" aria-label="Open navigation">☰</button>
         <div class="breadcrumb">Your space <span>/</span> <strong id="topTitle">Home</strong></div>
-        <div class="top-actions"><button class="install-app-button" id="installAppButton" hidden>Install app</button><button class="notification-bell" id="notificationBell" title="Notification settings" aria-label="Notification settings">♧<i id="notificationDot"></i></button><button class="top-quick" id="topQuickAdd">＋ <span>Quick capture</span></button></div>
+        <div class="top-actions"><button class="install-app-button" id="installAppButton" hidden>Install app</button><button class="notification-bell" id="notificationBell" title="Notification settings" aria-label="Notification settings">♧<i id="notificationDot"></i></button><button class="top-quick" id="topQuickAdd">＋ <span>Quick capture</span></button><button type="button" id="daydreamSignOut" class="signout-button">Sign out</button></div>
       </header>
 
       <section class="view active-view" id="homeView">
@@ -277,10 +277,22 @@
       </div>
     </section>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="signout-dialog" id="signOutDialog" hidden>
+    <div class="signout-dialog-backdrop" data-close-signout></div>
+    <section class="signout-dialog-card" role="dialog" aria-modal="true" aria-labelledby="signOutTitle" aria-describedby="signOutDescription">
+      <div class="signout-dialog-icon" aria-hidden="true">↪</div>
+      <h2 id="signOutTitle">Sign out of Daydream?</h2>
+      <p id="signOutDescription">You'll need to sign in again to access your space.</p>
+      <div class="signout-dialog-actions">
+        <button type="button" class="signout-cancel" id="cancelSignOut">Cancel</button>
+        <button type="button" class="signout-confirm" id="confirmSignOut">Sign out</button>
+      </div>
+    </section>
+  </div>
+
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="supabase-config.js"></script>
   <script src="auth.js"></script>
-  <script>document.addEventListener("DOMContentLoaded",()=>{const b=document.getElementById("daydreamSignOut");if(b)b.addEventListener("click",()=>window.DaydreamAuth?.signOut());});</script>
   <script src="app.js"></script>
   <script>if ("serviceWorker" in navigator && location.protocol !== "file:") { window.addEventListener("load", () => navigator.serviceWorker.register("./service-worker.js").catch(() => {})); }</script>
 </body>
