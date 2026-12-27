@@ -1,24 +1,11 @@
-DAYDREAM — MOBILE TASK SYNC PATCH
+DAYDREAM — Sync Status Correction
 
-This patch is based on the current app.js you uploaded on December 27.
+Install:
+1. Replace the existing app.js in the root of your GitHub repository with this app.js.
+2. Do not replace supabase-config.js or change Supabase tables/policies.
+3. Commit the change and wait for GitHub Pages to publish.
+4. On the phone, close the Daydream tab, reopen it, and refresh the page. If the old status remains, clear the browser's cached site data for the Daydream site and sign in again.
 
-WHAT IT CORRECTS
-- A cloud refresh request is no longer silently lost when another refresh is already running.
-- A task-sync request that arrives during an active upload is queued and retried after the active upload finishes.
-- The upload queue is re-read after each network operation, so a newer edit made while an older edit is uploading is not overwritten by the older queue snapshot.
-- A successful cloud refresh retries any remaining queued task changes.
-- Opening Home or My Tasks triggers a cloud refresh, in addition to the existing focus, pageshow, online, visibility, and Realtime refresh triggers.
+This patch preserves the existing task data and sync schema. It makes a refresh request wait if another refresh is already running, and it reconciles the status after a successful cloud read: no pending local operations means “Tasks synced”; pending operations trigger another upload attempt.
 
-INSTALLATION
-1. Download and unzip this package.
-2. Upload the included app.js to the root of your Daydream GitHub repository.
-3. Keep the filename exactly app.js and replace the existing file.
-4. Do not replace auth.js, supabase-config.js, index.html, or your SQL files for this patch.
-5. Commit the change to the main branch and wait for GitHub Pages to publish.
-6. Close Daydream on the phone, reopen it in the browser, sign in, and test a task change between desktop and phone.
-
-IMPORTANT
-- No database or Supabase SQL changes are required.
-- The patch does not clear localStorage or delete existing tasks.
-- JavaScript syntax was checked locally. This has not been live-tested against your Supabase project or on your devices.
-- Keep your current auth.js and supabase-config.js unchanged.
+Validation: JavaScript syntax checked with Node. Not live-tested against the user's Supabase project.
