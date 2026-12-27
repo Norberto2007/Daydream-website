@@ -13,7 +13,9 @@ let taskSyncBusy = false;
 let taskSyncTimer = null;
 let taskSyncClient = null;
 let taskRefreshBusy = false;
+let taskRefreshRequested = false;
 let taskRefreshTimer = null;
+let taskSyncRequested = false;
 let taskRealtimeChannel = null;
 
 function loadData() {
@@ -61,7 +63,11 @@ function queueTaskOperation(operation) {
   const queue = readTaskOutbox();
   const existing = queue.findIndex(item => item.id === operation.id);
   if (existing >= 0) queue.splice(existing, 1);
-  queue.push({ ...operation, queuedAt: new Date().toISOString() });
+  queue.push({
+    ...operation,
+    queuedAt: new Date().toISOString(),
+    queueToken: makeId()
+  });
   writeTaskOutbox(queue);
   if (!navigator.onLine) setTaskSyncStatus("Saved on this device · waiting for internet", "pending");
   else if (taskSyncReady) scheduleTaskSync();
@@ -99,15 +105,27 @@ function applyQueuedTaskOperations(tasks, queue) {
 }
 function scheduleTaskSync() {
   clearTimeout(taskSyncTimer);
-  taskSyncTimer = setTimeout(() => flushTaskOutbox(), 250);
+  taskSyncTimer = setTimeout(() => {
+    taskSyncRequested = false;
+    flushTaskOutbox();
+  }, 250);
 }
 function scheduleCloudTaskRefresh() {
   if (!activeTaskUserId || !taskSyncReady) return;
+  taskRefreshRequested = true;
   clearTimeout(taskRefreshTimer);
-  taskRefreshTimer = setTimeout(() => refreshCloudTasks(), 180);
+  taskRefreshTimer = setTimeout(() => {
+    if (taskRefreshBusy) return; // The active refresh will schedule this request when it finishes.
+    taskRefreshRequested = false;
+    refreshCloudTasks();
+  }, 180);
 }
 async function refreshCloudTasks() {
-  if (!activeTaskUserId || !taskSyncClient || !taskSyncReady || taskRefreshBusy || !navigator.onLine) return;
+  if (!activeTaskUserId || !taskSyncClient || !taskSyncReady || !navigator.onLine) return;
+  if (taskRefreshBusy) {
+    taskRefreshRequested = true;
+    return;
+  }
   const userId = activeTaskUserId;
   const client = taskSyncClient;
   taskRefreshBusy = true;
@@ -118,13 +136,18 @@ async function refreshCloudTasks() {
     data.tasks = applyQueuedTaskOperations((rows || []).map(taskFromDatabase), readTaskOutbox(userId));
     persistData();
     render();
-    if (!readTaskOutbox(userId).length) setTaskSyncStatus("Tasks synced", "success");
+    if (readTaskOutbox(userId).length) {
+      setTaskSyncStatus("Syncing tasks…", "syncing");
+      scheduleTaskSync();
+    } else {
+      setTaskSyncStatus("Tasks synced", "success");
+    }
   } catch (error) {
     console.warn("Daydream task refresh:", error);
-    // A refresh failure does not mean queued changes failed to sync.
     if (activeTaskUserId === userId && readTaskOutbox(userId).length) setTaskSyncStatus("Sync needs attention", "error");
   } finally {
     taskRefreshBusy = false;
+    if (taskRefreshRequested && activeTaskUserId === userId) scheduleCloudTaskRefresh();
   }
 }
 function startTaskRealtime(userId) {
@@ -135,14 +158,21 @@ function startTaskRealtime(userId) {
     .subscribe();
 }
 async function flushTaskOutbox() {
-  if (!activeTaskUserId || !taskSyncClient || !taskSyncReady || taskSyncBusy || !navigator.onLine) return;
+  if (!activeTaskUserId || !taskSyncClient || !taskSyncReady || !navigator.onLine) return;
+  if (taskSyncBusy) {
+    taskSyncRequested = true;
+    return;
+  }
   const userId = activeTaskUserId;
   const client = taskSyncClient;
   taskSyncBusy = true;
   setTaskSyncStatus("Syncing tasks…", "syncing");
   try {
-    let queue = readTaskOutbox(userId);
-    while (queue.length) {
+    // Re-read the queue after every network operation. This prevents a newer
+    // edit made during an upload from being overwritten by an older queue copy.
+    while (activeTaskUserId === userId) {
+      const queue = readTaskOutbox(userId);
+      if (!queue.length) break;
       const operation = queue[0];
       let result;
       if (operation.type === "delete") {
@@ -151,16 +181,34 @@ async function flushTaskOutbox() {
         result = await client.from("tasks").upsert(taskToDatabase(operation.task, userId), { onConflict: "id" });
       }
       if (result.error) throw result.error;
-      queue.shift();
-      writeTaskOutbox(queue, userId);
+
+      const latestQueue = readTaskOutbox(userId);
+      const completedIndex = latestQueue.findIndex(item =>
+        operation.queueToken
+          ? item.queueToken === operation.queueToken
+          : item.id === operation.id && item.type === operation.type && item.queuedAt === operation.queuedAt
+      );
+      if (completedIndex >= 0) latestQueue.splice(completedIndex, 1);
+      writeTaskOutbox(latestQueue, userId);
     }
-    if (activeTaskUserId === userId) setTaskSyncStatus("Tasks synced", "success");
+    if (activeTaskUserId === userId) {
+      if (readTaskOutbox(userId).length) {
+        setTaskSyncStatus("Saved on this device · waiting to sync", "pending");
+      } else {
+        setTaskSyncStatus("Tasks synced", "success");
+      }
+    }
   } catch (error) {
     console.error("Daydream task sync:", error);
     if (activeTaskUserId === userId) setTaskSyncStatus("Sync needs attention", "error");
   } finally {
     taskSyncBusy = false;
-    if (activeTaskUserId !== userId && activeTaskUserId && taskSyncReady) scheduleTaskSync();
+    if (activeTaskUserId !== userId && activeTaskUserId && taskSyncReady) {
+      scheduleTaskSync();
+    } else if (taskSyncRequested && activeTaskUserId === userId) {
+      taskSyncRequested = false;
+      scheduleTaskSync();
+    }
   }
 }
 async function initializeTaskSync(user) {
@@ -317,6 +365,7 @@ function showView(view) {
   }
   document.querySelectorAll(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.view === view));
   $("sidebar").classList.remove("open");
+  if (view === "home" || view === "tasks") scheduleCloudTaskRefresh();
   if(!tutorialActive)window.scrollTo({top:0,behavior:"smooth"});
 }
 document.querySelectorAll("[data-view]").forEach(button => button.addEventListener("click", () => showView(button.dataset.view)));

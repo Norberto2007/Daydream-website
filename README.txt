@@ -1,21 +1,24 @@
-DAYDREAM - MOBILE TASK SYNC / REFRESH FIX
+DAYDREAM — MOBILE TASK SYNC PATCH
 
-This update addresses three related mobile-browser issues:
-- A successful task upload should report "Tasks synced" rather than leaving a stale attention status after an unnecessary second query.
-- The Tasks page and Home dashboard refresh when cloud task data changes.
-- The page refreshes cloud tasks when the browser tab becomes visible, regains focus, returns from the back/forward cache, or reconnects to the internet. Supabase Realtime is also used when available.
-- The service worker cache is advanced to v5 and uses network-first loading for the app shell, so deployed JavaScript and CSS updates are not hidden behind an older cached copy.
+This patch is based on the current app.js you uploaded on December 27.
+
+WHAT IT CORRECTS
+- A cloud refresh request is no longer silently lost when another refresh is already running.
+- A task-sync request that arrives during an active upload is queued and retried after the active upload finishes.
+- The upload queue is re-read after each network operation, so a newer edit made while an older edit is uploading is not overwritten by the older queue snapshot.
+- A successful cloud refresh retries any remaining queued task changes.
+- Opening Home or My Tasks triggers a cloud refresh, in addition to the existing focus, pageshow, online, visibility, and Realtime refresh triggers.
 
 INSTALLATION
 1. Download and unzip this package.
-2. Open your Daydream GitHub repository.
-3. Upload the two files from this folder: app.js and service-worker.js.
-4. Keep the filenames exactly the same and confirm GitHub replaces the existing files.
-5. Commit the changes to the main branch.
-6. Wait for GitHub Pages to finish publishing, then close and reopen Daydream in the phone's browser.
+2. Upload the included app.js to the root of your Daydream GitHub repository.
+3. Keep the filename exactly app.js and replace the existing file.
+4. Do not replace auth.js, supabase-config.js, index.html, or your SQL files for this patch.
+5. Commit the change to the main branch and wait for GitHub Pages to publish.
+6. Close Daydream on the phone, reopen it in the browser, sign in, and test a task change between desktop and phone.
 
 IMPORTANT
-- Do not replace or delete supabase-config.js.
-- No Supabase SQL changes are required.
-- No account data or localStorage records are intentionally cleared.
-- This package was syntax-checked and its ZIP contents verified. It has not been live-tested against your Supabase project or on your specific phones.
+- No database or Supabase SQL changes are required.
+- The patch does not clear localStorage or delete existing tasks.
+- JavaScript syntax was checked locally. This has not been live-tested against your Supabase project or on your devices.
+- Keep your current auth.js and supabase-config.js unchanged.
