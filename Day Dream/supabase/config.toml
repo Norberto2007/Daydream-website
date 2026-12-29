@@ -1,0 +1,3 @@
+[functions.send-task-reminders]
+# The function validates its own CRON_SECRET bearer token.
+verify_jwt = false

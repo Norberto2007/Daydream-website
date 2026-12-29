@@ -1,0 +1,19 @@
+{
+  "id": "./",
+  "name": "Daydream \u2014 A little space to organize your day",
+  "short_name": "Daydream",
+  "description": "A calm space for tasks, routines, and daily reflections.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fbf9fd",
+  "theme_color": "#f7f3fc",
+  "icons": [
+    {
+      "src": "daydream-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Daydream — Private Push Key Generator</title>
+<style>
+:root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#243044;background:#f5f7fb}body{max-width:760px;margin:40px auto;padding:0 18px}.card{background:#fff;border:1px solid #e1e7ef;border-radius:18px;padding:24px;box-shadow:0 12px 34px #1e293b0d}h1{margin-top:0}p{line-height:1.55;color:#526174}.warning{background:#fff6e7;border:1px solid #f2d7a6;padding:12px;border-radius:12px;color:#704d16}button{border:0;border-radius:10px;background:#276d78;color:white;padding:12px 18px;font-weight:650;cursor:pointer}button:disabled{opacity:.5}label{display:block;font-weight:650;margin:18px 0 6px}textarea{width:100%;box-sizing:border-box;min-height:70px;border:1px solid #d5deea;border-radius:10px;padding:10px;font:13px ui-monospace,monospace;overflow-wrap:anywhere}small{color:#637187}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.hidden{display:none}.copy{background:#e8eef5;color:#26364b;padding:7px 12px}footer{margin-top:16px;color:#738096;font-size:12px}
+</style>
+</head>
+<body>
+<main class="card">
+<h1>Daydream push key generator</h1>
+<p>This page creates one VAPID key pair and one private scheduler token locally in your browser. Nothing is uploaded or sent anywhere.</p>
+<div class="warning"><strong>Keep the private VAPID key and scheduler token secret.</strong> Put them only in Supabase Edge Function Secrets and Supabase Vault as described in PUSH_SETUP_README.txt. Never put either one in GitHub or in supabase-config.js.</div>
+<p><button id="generate">Generate keys</button> <span id="status" role="status"></span></p>
+<section id="results" class="hidden">
+<label for="publicKey">VAPID public key</label><textarea id="publicKey" readonly></textarea><button class="copy" data-copy="publicKey">Copy public key</button>
+<label for="privateKey">VAPID private key — keep secret</label><textarea id="privateKey" readonly></textarea><button class="copy" data-copy="privateKey">Copy private key</button>
+<label for="cronSecret">CRON_SECRET — keep secret</label><textarea id="cronSecret" readonly></textarea><button class="copy" data-copy="cronSecret">Copy CRON_SECRET</button>
+<p><strong>Important:</strong> Generate these only once for this Daydream setup. If you generate another set later, you must update every matching secret and re-subscribe each device with the new public key.</p>
+</section>
+<footer>Uses the browser's Web Crypto API. For best compatibility, open this file in a current browser on your own computer.</footer>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+function b64url(bytes){let binary="";for(const b of bytes)binary+=String.fromCharCode(b);return btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");}
+$("generate").addEventListener("click",async()=>{
+  $("generate").disabled=true;$("status").textContent="Generating locally…";
+  try{
+    if(!crypto?.subtle)throw new Error("Web Crypto is unavailable in this browser.");
+    const pair=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
+    const publicRaw=new Uint8Array(await crypto.subtle.exportKey("raw",pair.publicKey));
+    const privateJwk=await crypto.subtle.exportKey("jwk",pair.privateKey);
+    const privateBytes=Uint8Array.from(atob(privateJwk.d.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-privateJwk.d.length%4)%4)),c=>c.charCodeAt(0));
+    const cronBytes=crypto.getRandomValues(new Uint8Array(32));
+    $("publicKey").value=b64url(publicRaw);
+    $("privateKey").value=b64url(privateBytes);
+    $("cronSecret").value=b64url(cronBytes);
+    $("results").classList.remove("hidden");$("status").textContent="Keys generated. Save them in the correct Supabase locations.";
+  }catch(error){$("status").textContent=error.message||"Could not generate keys.";}
+  finally{$("generate").disabled=false;}
+});
+document.querySelectorAll("[data-copy]").forEach(button=>button.addEventListener("click",async()=>{
+  try{await navigator.clipboard.writeText($(button.dataset.copy).value);button.textContent="Copied";setTimeout(()=>button.textContent="Copy",1200);}
+  catch{ $(button.dataset.copy).select();document.execCommand("copy");button.textContent="Copied";setTimeout(()=>button.textContent="Copy",1200); }
+}));
+</script>
+</body>
+</html>
