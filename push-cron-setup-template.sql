@@ -6,7 +6,7 @@
 
 select vault.create_secret('https://lcodhkljjcjjajqdezmy.supabase.co', 'daydream_project_url');
 select vault.create_secret('sb_publishable_zfqyJEhJXzPuJJY1rwNXEQ_eXHKsr-v', 'daydream_publishable_key');
-select vault.create_secret('wth6sKLymtzaqHzBFlFz0Modo1dU_jMsvfd_W1ZsCEk', 'daydream_cron_secret');
+select vault.create_secret('74uoBwKLpvNW9GXTF4lM8tWMCCwxOzTBA7moDSs6otY', 'daydream_cron_secret');
 
 create extension if not exists pg_cron;
 create extension if not exists pg_net with schema extensions;
